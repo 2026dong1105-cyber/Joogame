@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>엘 클라시코 페널티킥 배틀</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Pretendard', sans-serif;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(to bottom, #2c3e50, #000000);
+        }
+        canvas {
+            background-color: #2ecc71;
+            border: 4px solid #fff;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+            max-width: 95%;
+            max-height: 80vh;
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 20px;
+            color: white;
+            text-align: center;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            width: 100%;
+        }
+        .menu {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 2rem;
+            border-radius: 1rem;
+            color: white;
+            text-align: center;
+            z-index: 10;
+            border: 2px solid #555;
+            min-width: 320px;
+        }
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+        .btn:active { transform: scale(0.95); }
+        .barca { background-color: #a50044; color: #edbb00; }
+        .real { background-color: #ffffff; color: #000000; }
+        .difficulty-btn { background-color: #444; color: white; border: 1px solid #777; }
+        .difficulty-btn.active { border: 2px solid #edbb00; background-color: #666; }
+        .info-panel {
+            background: rgba(0,0,0,0.6);
+            padding: 10px 20px;
+            border-radius: 20px;
+            display: inline-block;
+            margin-top: 10px;
+        }
+        #command-display {
+            position: absolute;
+            bottom: 120px;
+            color: #edbb00;
+            font-weight: bold;
+            font-size: 1.2rem;
+            background: rgba(0,0,0,0.5);
+            padding: 5px 15px;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="ui-overlay">
+        <h1 class="text-3xl font-bold mb-1">EL CLÁSICO BATTLE</h1>
+        <div class="info-panel">
+            <div id="match-status" class="text-yellow-400 font-bold mb-1">정규 라운드 (3기회)</div>
+            <div class="flex justify-center items-center gap-8 text-2xl font-black">
+                <div class="flex flex-col">
+                    <span class="text-sm opacity-80">PLAYER</span>
+                    <span id="player-score">0</span>
+                </div>
+                <div class="text-4xl text-gray-400">VS</div>
+                <div class="flex flex-col">
+                    <span class="text-sm opacity-80">CPU</span>
+                    <span id="cpu-score">0</span>
+                </div>
+            </div>
+            <div id="round-info" class="mt-2 text-sm text-gray-200">
+                남은 기회: <span id="shots-left">3</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Menu -->
+    <div id="main-menu" class="menu">
+        <h2 class="text-2xl mb-4 font-bold">SETTING & START</h2>
+        
+        <div class="mb-4">
+            <p class="text-sm text-gray-400 mb-2 italic">난이도 선택 (CPU 선방 확률)</p>
+            <div class="flex gap-2">
+                <button id="diff-easy" class="btn difficulty-btn text-xs" onclick="setDiff('EASY')">EASY (10%)</button>
+                <button id="diff-mid" class="btn difficulty-btn text-xs active" onclick="setDiff('MID')">MID (50%)</button>
+                <button id="diff-hard" class="btn difficulty-btn text-xs" onclick="setDiff('HARD')">HARD (90%)</button>
+            </div>
+        </div>
+
+        <button class="btn barca" onclick="startGame(1)">1. FC BARCELONA</button>
+        <button class="btn real" onclick="startGame(2)">2. REAL MADRID</button>
+        
+        <div class="mt-4 text-xs text-gray-400 text-left">
+            <p>※ 조작법: [←] 또는 [→] 누른 후 [↑] 입력 시 구석 슛!</p>
+            <p>※ 정규 3회 후 동점이면 2점 차 선점 승리</p>
+        </div>
+    </div>
+
+    <div id="message-box" class="absolute hidden text-6xl font-black italic z-20 transition-all duration-300">
+        GOAL!!!
+    </div>
+
+    <div id="command-display" class="hidden">커맨드 입력 중...</div>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div class="mt-4 text-white text-sm opacity-70">
+        Combo: [LEFT/RIGHT] then [UP] for Corners!
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const menu = document.getElementById('main-menu');
+    const playerScoreEl = document.getElementById('player-score');
+    const cpuScoreEl = document.getElementById('cpu-score');
+    const shotsLeftEl = document.getElementById('shots-left');
+    const matchStatusEl = document.getElementById('match-status');
+    const messageBox = document.getElementById('message-box');
+    const cmdDisplay = document.getElementById('command-display');
+
+    canvas.width = 800;
+    canvas.height = 500;
+
+    let gameState = 'MENU'; 
+    let playerTeam = null; 
+    let playerScore = 0;
+    let cpuScore = 0;
+    let currentRound = 0;
+    let maxRounds = 3;
+    let isDeuce = false;
+    let turn = 'PLAYER';
+    let difficulty = 'MID'; 
+    let saveProbability = 0.5;
+
+    // Command State
+    let lastKey = null;
+
+    const ball = { x: 400, y: 400, radius: 15, targetX: 400, targetY: 400, speed: 0 };
+    const keeper = { x: 400, y: 150, width: 60, height: 80, targetX: 400 };
+    const goal = { x: 150, y: 100, width: 500, height: 150 };
+
+    function setDiff(level) {
+        difficulty = level;
+        document.querySelectorAll('.difficulty-btn').forEach(b => b.classList.remove('active'));
+        if(level === 'EASY') { saveProbability = 0.1; document.getElementById('diff-easy').classList.add('active'); }
+        if(level === 'MID') { saveProbability = 0.5; document.getElementById('diff-mid').classList.add('active'); }
+        if(level === 'HARD') { saveProbability = 0.9; document.getElementById('diff-hard').classList.add('active'); }
+    }
+
+    function startGame(team) {
+        playerTeam = team;
+        playerScore = 0;
+        cpuScore = 0;
+        currentRound = 0;
+        maxRounds = 3;
+        isDeuce = false;
+        turn = 'PLAYER';
+        
+        playerScoreEl.innerText = '0';
+        cpuScoreEl.innerText = '0';
+        shotsLeftEl.innerText = '3';
+        matchStatusEl.innerText = '정규 라운드 (3기회)';
+        
+        gameState = 'PLAYING';
+        menu.classList.add('hidden');
+        resetPositions();
+    }
+
+    function resetPositions() {
+        ball.x = 400;
+        ball.y = 400;
+        ball.speed = 0;
+        ball.radius = 15;
+        keeper.x = 400;
+        keeper.targetX = 400;
+        gameState = 'PLAYING';
+        lastKey = null;
+        
+        if (!cmdDisplay.classList.contains('hidden')) {
+            cmdDisplay.classList.add('hidden');
+        }
+    }
+
+    function showMessage(text, color, duration = 1200, callback = processNextTurn) {
+        messageBox.innerText = text;
+        messageBox.style.color = color;
+        messageBox.classList.remove('hidden');
+        messageBox.classList.add('scale-125');
+        setTimeout(() => {
+            messageBox.classList.add('hidden');
+            messageBox.classList.remove('scale-125');
+            callback();
+        }, duration);
+    }
+
+    function processNextTurn() {
+        if (turn === 'PLAYER') {
+            turn = 'CPU';
+            setTimeout(() => cpuKick(), 500);
+        } else {
+            turn = 'PLAYER';
+            currentRound++;
+            
+            if (!isDeuce) {
+                const remaining = maxRounds - currentRound;
+                shotsLeftEl.innerText = Math.max(0, remaining);
+                
+                if (currentRound >= maxRounds) {
+                    if (playerScore === cpuScore) {
+                        isDeuce = true;
+                        matchStatusEl.innerText = '듀스! (2점 선점 승리)';
+                        shotsLeftEl.innerText = '무제한';
+                        resetPositions();
+                    } else {
+                        endGame();
+                    }
+                } else {
+                    resetPositions();
+                }
+            } else {
+                const diff = Math.abs(playerScore - cpuScore);
+                if (diff >= 2) {
+                    endGame();
+                } else {
+                    resetPositions();
+                }
+            }
+        }
+    }
+
+    function endGame() {
+        gameState = 'MENU';
+        const isWin = playerScore > cpuScore;
+        const resultText = isWin ? 'YOU WIN!' : 'YOU LOSE!';
+        const color = isWin ? '#2ecc71' : '#e74c3c';
+        
+        showMessage(resultText, color, 3000, () => {
+            menu.classList.remove('hidden');
+        });
+    }
+
+    // Keydown throttling and optimization
+    window.addEventListener('keydown', (e) => {
+        if (gameState === 'MENU') {
+            if (e.key === '1') startGame(1);
+            if (e.key === '2') startGame(2);
+            return;
+        }
+
+        if (gameState === 'PLAYING' && turn === 'PLAYER') {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                if (lastKey !== e.key) { // Prevent repeated DOM updates from holding key down
+                    lastKey = e.key;
+                    cmdDisplay.innerText = (e.key === 'ArrowLeft' ? "왼쪽" : "오른쪽") + " 조준 중...";
+                    cmdDisplay.classList.remove('hidden');
+                }
+            }
+            
+            if (e.key === 'ArrowUp') {
+                if (lastKey === 'ArrowLeft') kickBall('TOP_LEFT');
+                else if (lastKey === 'ArrowRight') kickBall('TOP_RIGHT');
+                else kickBall('CENTER');
+            }
+        }
+    });
+
+    function kickBall(dir) {
+        gameState = 'KICKING';
+        ball.speed = 15;
+        cmdDisplay.classList.add('hidden');
+        
+        let targetX, targetY;
+        if (dir === 'TOP_LEFT') { targetX = 180; targetY = 120; }
+        else if (dir === 'TOP_RIGHT') { targetX = 620; targetY = 120; }
+        else { targetX = 400; targetY = 180; }
+        
+        ball.targetX = targetX + (Math.random()-0.5)*40;
+        ball.targetY = targetY + (Math.random()-0.5)*40;
+        
+        const roll = Math.random();
+        if (roll < saveProbability) {
+            keeper.targetX = targetX;
+        } else {
+            const options = [200, 400, 600].filter(o => Math.abs(o - targetX) > 100);
+            keeper.targetX = options[Math.floor(Math.random() * options.length)] || 400;
+        }
+    }
+
+    function cpuKick() {
+        gameState = 'KICKING';
+        ball.speed = 12;
+        const dirs = [200, 400, 600];
+        ball.targetX = dirs[Math.floor(Math.random() * 3)];
+        ball.targetY = 150 + Math.random() * 50;
+        
+        keeper.targetX = Math.random() > 0.5 ? ball.targetX : 400;
+    }
+
+    function update() {
+        if (gameState === 'KICKING') {
+            const dx = ball.targetX - ball.x;
+            const dy = ball.targetY - ball.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+
+            if (dist > 5) {
+                ball.x += (dx / dist) * ball.speed;
+                ball.y += (dy / dist) * ball.speed;
+                ball.radius = Math.max(0.1, ball.radius - 0.05);
+            } else {
+                checkResult();
+            }
+
+            const kdx = keeper.targetX - keeper.x;
+            keeper.x += kdx * 0.15;
+        }
+    }
+
+    function checkResult() {
+        const caught = Math.abs(ball.x - keeper.x) < 60 && Math.abs(ball.y - keeper.y) < 70;
+        gameState = 'RESULT';
+
+        if (caught) {
+            showMessage('SAVED!', '#f1c40f');
+        } else {
+            if (turn === 'PLAYER') {
+                playerScore++;
+                playerScoreEl.innerText = playerScore;
+            } else {
+                cpuScore++;
+                cpuScoreEl.innerText = cpuScore;
+            }
+            showMessage('GOAL!!!', '#ffffff');
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Grass
+        ctx.fillStyle = '#27ae60';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // Goal
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(goal.x, goal.y, goal.width, goal.height);
+        
+        // Net
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for(let i=goal.x; i<=goal.x+goal.width; i+=25) { ctx.moveTo(i, goal.y); ctx.lineTo(i, goal.y+goal.height); }
+        for(let i=goal.y; i<=goal.y+goal.height; i+=25) { ctx.moveTo(goal.x, i); ctx.lineTo(goal.x+goal.width, i); }
+        ctx.stroke();
+
+        // Keeper
+        const isPlayerTurn = (turn === 'PLAYER');
+        const kColor = isPlayerTurn ? (playerTeam === 1 ? '#fff' : '#a50044') : (playerTeam === 1 ? '#a50044' : '#fff');
+        ctx.fillStyle = kColor;
+        ctx.fillRect(keeper.x - 30, keeper.y - 40, 60, 80);
+        ctx.fillStyle = '#f3c19b'; 
+        ctx.fillRect(keeper.x - 15, keeper.y - 55, 30, 30);
+        
+        // Ball
+        const drawRadius = Math.max(0.1, ball.radius);
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, drawRadius, 0, Math.PI * 2);
+        ctx.fillStyle = 'white';
+        ctx.fill();
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // Standard high-performance game loop
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    window.onload = () => {
+        requestAnimationFrame(gameLoop);
+    };
+</script>
+
+</body>
+</html>
